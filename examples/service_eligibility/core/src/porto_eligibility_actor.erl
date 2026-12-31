@@ -1,11 +1,14 @@
 -module(porto_eligibility_actor).
 -behaviour(gen_server).
 
--export([start_link/3, verify/1]).
+-export([start_link/3, stop/1, verify/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
 start_link(ApplicantId, Score, Threshold) ->
     gen_server:start_link(?MODULE, [ApplicantId, Score, Threshold], []).
+
+stop(Pid) ->
+    gen_server:stop(Pid).
 
 verify(Pid) ->
     gen_server:call(Pid, verify, infinity).
@@ -20,18 +23,21 @@ init([ApplicantId, Score, Threshold]) ->
 handle_call(verify, _From, State = #{applicant_id := AId,
                                      score        := Score,
                                      threshold    := Threshold}) ->
-    %% Hard-error policy: if score > threshold the circuit aborts,
-    %% {ok, _} will not match, and this actor crashes cleanly.
-    {ok, Result} = porto_leo_bridge:verify_eligibility(AId, Score, Threshold),
-    io:format("Eligibility verified for ~p: ~p~n", [AId, Result]),
-
-    %% Persist eligibility result to Mnesia - applicant's score is NOT stored,
-    %% only the fact of eligibility and the threshold applied.
-    mnesia:activity(transaction, fun() ->
-        mnesia:write({porto_state, AId, {eligible, Threshold}})
-    end),
-
-    {reply, {ok, Result}, State};
+    %% Data minimization: applicant score is never persisted to Mnesia.
+    %% On violation, record ineligibility event and enforce hard-error policy.
+    case porto_leo_bridge:verify_eligibility(AId, Score, Threshold) of
+        {ok, Result} ->
+            io:format("Eligibility verified for ~p: ~p~n", [AId, Result]),
+            mnesia:activity(transaction, fun() ->
+                mnesia:write({porto_state, AId, {eligible, Threshold}})
+            end),
+            {reply, {ok, Result}, State};
+        {error, Reason} ->
+            mnesia:activity(transaction, fun() ->
+                mnesia:write({porto_state, AId, {ineligible, Threshold}})
+            end),
+            error({eligibility_violation, AId, Reason})
+    end;
 
 handle_call(_Request, _From, State) ->
     {reply, ok, State}.

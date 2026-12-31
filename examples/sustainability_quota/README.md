@@ -15,30 +15,31 @@ The proof confirms that usage <= quota - without revealing the actual usage figu
 2. Launch a quota actor for an organisation:
 
 ```erlang
-% Spawns a supervised actor for a specific organisation
-porto_quota_actor:start_link(OrgID, CurrentUsage, QuotaLimit).
+% Spawns a supervised quota actor and verifies compliance
+{ok, Pid} = porto_quota_sup:start_quota_check("org-1", 45, 100),
+porto_quota_actor:verify(Pid).
 ```
 
 Proof generation and verification are handled by the `porto_leo_bridge`.
-Only the compliance status is persisted.
+Only the compliance status and public quota ceiling are persisted (raw usage is never stored).
 
 ## Why this matters
 
 Revealing precise consumption figures is commercially sensitive and may expose
-competitive or operational intelligence. \projectname enables compliance proofs
+competitive or operational intelligence. PORTO enables compliance proofs
 that satisfy regulators without sacrificing data sovereignty.
 
 ## Structure
 
 ```
 sustainability_quota/
-├── circuits/              # Leo/Aleo ZK circuit
-│   ├── program.json
-│   └── src/main.leo       # verify_quota transition
-└── core/                  # Erlang orchestration layer (extends PORTO)
-    └── src/
-        ├── porto_quota_actor.erl   # gen_server actor per participant
-        └── porto_quota_sup.erl     # simple_one_for_one supervisor
+|-- circuits/              # Leo/Aleo ZK circuit
+|   |-- program.json
+|   `-- src/main.leo       # verify_quota entry fn
+`-- core/                  # Erlang orchestration layer (extends PORTO)
+    `-- src/
+        |-- porto_quota_actor.erl   # gen_server actor per participant
+        `-- porto_quota_sup.erl     # simple_one_for_one supervisor
 ```
 
 ## How it extends PORTO

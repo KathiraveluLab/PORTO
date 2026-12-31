@@ -33,8 +33,10 @@ jobs:
         restore-keys: ${{ runner.os }}-rebar3-
     - name: Install Rust toolchain
       uses: dtolnay/rust-toolchain@stable
-    - name: Compile benchmark kernel
-      run: rustc heavy_workload.rs -O -o heavy_workload
+    - name: Compile benchmark kernels
+      run: |
+        rustc heavy_workload.rs -O -o heavy_workload
+        rustc concurrent_baseline.rs -O -o concurrent_baseline
       working-directory: ${{ github.workspace }}/circuits
     - name: Compile PORTO Core
       run: rebar3 compile

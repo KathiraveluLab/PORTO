@@ -96,9 +96,10 @@ rebar3 compile
 popd
 
 :: 7. Benchmark Kernel Compilation
-echo [7/7] Compiling the benchmark kernel...
+echo [7/7] Compiling the benchmark kernels...
 pushd "%SCRIPT_DIR%circuits"
 rustc heavy_workload.rs -O -o heavy_workload.exe
+rustc concurrent_baseline.rs -O -o concurrent_baseline.exe
 popd
 
 echo ------------------------------------------------

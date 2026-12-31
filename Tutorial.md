@@ -35,10 +35,15 @@ PORTO sits between your private data and the public Aleo blockchain.
 Write a Leo program in a `circuits/` directory. For example, a simple eligibility check:
 
 ```leo
-// circuits/src/main.leo
-program eligibility.aleo {
-    transition verify_score(private score: u32, public threshold: u32) -> bool {
-        return score >= threshold;
+// circuits/src/main.leo (Leo 4.0+ syntax)
+program service_eligibility.aleo {
+    fn verify_eligibility(
+        private score: u32,
+        private applicant_hash: u128,
+        public threshold: u32
+    ) -> bool {
+        assert(score <= threshold);
+        return true;
     }
 }
 ```
@@ -62,6 +67,10 @@ You can do this via the HTTP API:
 curl -X POST http://localhost:8080/track \
   -H "Content-Type: application/json" \
   -d '{"resource_id": "User-42", "data": {"score": 750}}'
+
+curl -X POST http://localhost:8080/allocate \
+  -H "Content-Type: application/json" \
+  -d '{"participant_id": "inst-42", "allocation": 50, "total_pool": 100, "min_share": 10}'
 ```
 
 ---

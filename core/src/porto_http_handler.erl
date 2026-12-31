@@ -28,6 +28,15 @@ handle_body(track, <<>>, Req, State) ->
     {ok, Req2, State};
 handle_body(track, Body, Req, State) ->
     try jsx:decode(Body, [return_maps]) of
+        #{<<"resource_id">> := ResourceId, <<"data">> := Data}
+          when is_binary(ResourceId), ResourceId =/= <<>>, is_map(Data) ->
+            {ok, Pid} = porto_core_app:track_resource(ResourceId),
+            porto_resource_actor:report_telemetry(Pid, Data),
+            Req2 = cowboy_req:reply(200,
+                #{<<"content-type">> => <<"application/json">>},
+                <<"{\"status\": \"tracking initiated\"}">>,
+                Req),
+            {ok, Req2, State};
         #{<<"resource_id">> := ResourceId} when is_binary(ResourceId), ResourceId =/= <<>> ->
             porto_core_app:track_resource(ResourceId),
             Req2 = cowboy_req:reply(200,
@@ -49,6 +58,5 @@ handle_body(track, Body, Req, State) ->
         {ok, Req2, State}
     end.
 
-%% ---- /allocate is handled by the equitable_allocation example, not core ----
-%% See examples/equitable_allocation/core/src/ for the allocation handler.
-
+%% ---- /allocate is handled by porto_allocation_http_handler.erl ------------
+%% See examples/equitable_allocation/core/src/porto_allocation_http_handler.erl

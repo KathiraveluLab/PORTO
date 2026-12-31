@@ -18,24 +18,26 @@ The score is kept private; only the eligibility status is published.
 2. Spawn an eligibility actor:
 
 ```erlang
-% Spawns a supervised actor for a specific applicant
-porto_eligibility_actor:start_link(ApplicantID, Score, Threshold).
+% Spawns a supervised eligibility actor and verifies threshold compliance
+{ok, Pid} = porto_eligibility_sup:start_eligibility_check("applicant-1", 30, 50),
+porto_eligibility_actor:verify(Pid).
 ```
 
-Verification is performed via the `porto_leo_bridge`. Results are stored with the
-threshold applied - never the applicant's score.
+Verification is performed via the `porto_leo_bridge`. Only the eligibility
+outcome (`eligible` or `ineligible`) and threshold applied are persisted; the
+applicant's score is never stored.
 
 ## Structure
 
 ```
 service_eligibility/
-├── circuits/              # Leo/Aleo ZK circuit
-│   ├── program.json
-│   └── src/main.leo       # verify_eligibility transition
-└── core/                  # Erlang orchestration layer (extends PORTO)
-    └── src/
-        ├── porto_eligibility_actor.erl
-        └── porto_eligibility_sup.erl
+|-- circuits/              # Leo/Aleo ZK circuit
+|   |-- program.json
+|   `-- src/main.leo       # verify_eligibility entry fn
+`-- core/                  # Erlang orchestration layer (extends PORTO)
+    `-- src/
+        |-- porto_eligibility_actor.erl
+        `-- porto_eligibility_sup.erl
 ```
 
 ## How it extends PORTO

@@ -15,12 +15,12 @@ start_quota_check(ParticipantId, Usage, Quota) ->
 
 init([]) ->
     SupFlags = #{strategy  => simple_one_for_one,
-                 intensity => 10,
+                 intensity => 50,
                  period    => 5},
     ChildSpecs = [
         #{id       => porto_quota_actor,
           start    => {porto_quota_actor, start_link, []},
-          restart  => temporary,
+          restart  => transient,
           shutdown => 2000,
           type     => worker,
           modules  => [porto_quota_actor]}

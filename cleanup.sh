@@ -12,7 +12,7 @@ echo "This script will PERMANENTLY DELETE:"
 echo "1. Erlang build artifacts (core/_build)"
 echo "2. Local orchestration state (core/data)"
 echo "3. Leo circuit build artifacts (build/ and outputs/)"
-echo "4. Benchmark kernel binaries (circuits/heavy_workload)"
+echo "4. Benchmark kernel binaries (circuits/heavy_workload, circuits/concurrent_baseline)"
 echo ""
 read -p "Are you sure you want to proceed? (y/N): " confirm
 
@@ -36,6 +36,7 @@ find "$SCRIPT_DIR" -type d \( -name "build" -o -name "outputs" \) -path "*/circu
 
 echo "[4/5] Removing benchmark kernel binaries..."
 rm -f "$SCRIPT_DIR/circuits/heavy_workload"
+rm -f "$SCRIPT_DIR/circuits/concurrent_baseline"
 
 echo "[5/5] Performing ASCII-Safety Scan..."
 # Search for the toolchain-breaking em-dash in core, circuits, and examples

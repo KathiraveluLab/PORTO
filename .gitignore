@@ -24,11 +24,13 @@ _bmad
 *.env
 .vscode
 _paper
-
+.agent/
 # Rust build artifacts in circuits/
 circuits/target/
 circuits/heavy_workload
 circuits/concurrent_baseline
+circuits/*.exe
+circuits/*.pdb
 circuits/*.rs.bk
 
 # Leo build outputs

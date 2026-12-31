@@ -1,7 +1,8 @@
 -module(porto_leo_bridge).
 -behaviour(gen_server).
 
--export([start_link/0, verify_proof/1, verify_allocation/4, verify_quota/3, verify_eligibility/3]).
+-export([start_link/0, verify_proof/1, verify_workload/0,
+         verify_allocation/4, verify_quota/3, verify_eligibility/3]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
 start_link() ->
@@ -9,6 +10,11 @@ start_link() ->
 
 verify_proof(StateData) ->
     gen_server:call(?MODULE, {verify_proof, StateData}, infinity).
+
+%% Executes the isolated Rust CPU-bound workload proxy through an OS Port.
+%% Used by porto_benchmark to measure full actor-to-bridge-to-port overhead.
+verify_workload() ->
+    gen_server:call(?MODULE, verify_workload, infinity).
 
 %% Hashes the ParticipantId using SHA-256, truncates to 128 bits,
 %% and submits an allocation fairness proof to the Leo circuit.
@@ -35,21 +41,22 @@ verify_eligibility(ApplicantId, Score, Threshold) ->
         infinity).
 
 init([]) ->
+    process_flag(trap_exit, true),
     io:format("Initializing PORTO Leo Bridge...~n"),
-    {ok, #{pending_verifications => #{}}}.
+    {ok, #{pending_verifications => #{}, port_outputs => #{}}}.
 
 handle_call({verify_proof, StateData}, From, State = #{pending_verifications := Pending}) ->
     io:format("Delegating zero-knowledge proof generation to Leo for state: ~p~n", [StateData]),
-    
-    %% Formalized JSON serialization boundary leveraging JSX.
-    %% This ensures the Erlang Maps adhere perfectly to exact schema limits 
-    %% before we project them out to the Rust Zero-Knowledge circuits.
-    JsonPayload = jsx:encode(StateData),
-    StructuredData = jsx:decode(JsonPayload, [return_maps]),
-    ParsedId = maps:get(<<"id">>, StructuredData, 1),
-    
+    ParsedId = extract_id(StateData),
     Payload = integer_to_list(ParsedId) ++ "u32",
     Port = build_cmd("main", Payload, "../circuits"),
+    NewPending = maps:put(Port, From, Pending),
+    {noreply, State#{pending_verifications => NewPending}};
+
+handle_call(verify_workload, From, State = #{pending_verifications := Pending}) ->
+    Dir = resolve_path("../circuits"),
+    Exe = filename:absname(filename:join(Dir, workload_binary_name())),
+    Port = erlang:open_port({spawn_executable, Exe}, [{cd, Dir}, stream, exit_status, binary]),
     NewPending = maps:put(Port, From, Pending),
     {noreply, State#{pending_verifications => NewPending}};
 
@@ -87,13 +94,21 @@ handle_call(_Request, _From, State) ->
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
-%% Capture the streamed stdout from the Leo process
-handle_info({_Port, {data, Data}}, State) ->
+%% Capture and accumulate streamed stdout from the Leo OS process
+handle_info({Port, {data, Data}}, State) ->
     io:format("Leo Execution Output: ~s~n", [Data]),
-    {noreply, State};
+    Outputs = maps:get(port_outputs, State, #{}),
+    Prev = maps:get(Port, Outputs, <<>>),
+    BinData = case is_binary(Data) of
+        true -> Data;
+        false -> iolist_to_binary(Data)
+    end,
+    {noreply, State#{port_outputs => maps:put(Port, <<Prev/binary, BinData/binary>>, Outputs)}};
 
 %% Capture the termination status of the OS process and report the cryptographic truth
 handle_info({Port, {exit_status, Status}}, State = #{pending_verifications := Pending}) ->
+    Outputs = maps:get(port_outputs, State, #{}),
+    RemainingOutputs = maps:remove(Port, Outputs),
     case maps:take(Port, Pending) of
         {From, RemainingPending} ->
             Reply = case Status of
@@ -101,9 +116,21 @@ handle_info({Port, {exit_status, Status}}, State = #{pending_verifications := Pe
                 _ -> {error, invalid_proof}
             end,
             gen_server:reply(From, Reply),
-            {noreply, State#{pending_verifications => RemainingPending}};
+            {noreply, update_state(State, RemainingPending, RemainingOutputs)};
         error ->
-            {noreply, State}
+            {noreply, update_state(State, Pending, RemainingOutputs)}
+    end;
+
+%% Trap abnormal OS Port EXIT signals so Rust panics never crash the bridge
+handle_info({'EXIT', Port, _Reason}, State = #{pending_verifications := Pending}) ->
+    Outputs = maps:get(port_outputs, State, #{}),
+    RemainingOutputs = maps:remove(Port, Outputs),
+    case maps:take(Port, Pending) of
+        {From, RemainingPending} ->
+            gen_server:reply(From, {error, invalid_proof}),
+            {noreply, update_state(State, RemainingPending, RemainingOutputs)};
+        error ->
+            {noreply, update_state(State, Pending, RemainingOutputs)}
     end;
 
 handle_info(_Info, State) ->
@@ -115,8 +142,61 @@ terminate(_Reason, _State) ->
 code_change(_OldVsn, State, _Extra) ->
     {ok, State}.
 
+%% Helper to preserve compatibility with tests supplying minimal state maps
+update_state(State, Pending, Outputs) ->
+    case maps:is_key(port_outputs, State) of
+        true  -> State#{pending_verifications => Pending, port_outputs => Outputs};
+        false -> State#{pending_verifications => Pending}
+    end.
+
+%% Extract integer id via JSX when available, with map fallback for standalone runs
+extract_id(StateData) ->
+    StructuredData = case code:ensure_loaded(jsx) of
+        {module, jsx} ->
+            JsonPayload = jsx:encode(StateData),
+            jsx:decode(JsonPayload, [return_maps]);
+        {error, _} when is_map(StateData) ->
+            StateData;
+        {error, _} ->
+            #{}
+    end,
+    case maps:find(<<"id">>, StructuredData) of
+        {ok, Id} when is_integer(Id) -> Id;
+        _ ->
+            case maps:find(id, StructuredData) of
+                {ok, Id2} when is_integer(Id2) -> Id2;
+                _ -> 1
+            end
+    end.
+
+%% Resolve circuit directory whether started from core/ or repository root
+resolve_path(Path) ->
+    case filelib:is_dir(Path) of
+        true ->
+            Path;
+        false ->
+            Stripped = case Path of
+                "../" ++ Rest -> Rest;
+                _ -> Path
+            end,
+            case filelib:is_dir(Stripped) of
+                true  -> Stripped;
+                false -> Path
+            end
+    end.
+
+workload_binary_name() ->
+    case os:type() of
+        {win32, _} -> "heavy_workload.exe";
+        _          -> "heavy_workload"
+    end.
+
 %% Helper function to construct and execute the Leo CLI command based on runtime configuration
 build_cmd(FunctionName, Inputs, CircuitPath) ->
+    LeoBin = case application:get_env(core, leo_bin) of
+        {ok, B} when is_list(B), B =/= "" -> B;
+        _ -> "leo"
+    end,
     Mode = case application:get_env(core, leo_mode) of
         {ok, M} -> M;
         _ -> local
@@ -131,12 +211,28 @@ build_cmd(FunctionName, Inputs, CircuitPath) ->
                 {ok, E} -> E;
                 _ -> "https://api.explorer.provable.com/v1"
             end,
-            "leo execute " ++ FunctionName ++ " " ++ Inputs ++
+            LeoBin ++ " execute " ++ FunctionName ++ " " ++ Inputs ++
             " --network testnet --broadcast --private-key " ++ PrivKey ++
             " --endpoint " ++ Endpoint;
         _ ->
-            "leo run " ++ FunctionName ++ " " ++ Inputs
+            LeoBin ++ " run " ++ FunctionName ++ " " ++ Inputs
     end,
+    ResolvedDir = resolve_path(CircuitPath),
+    PortCommand = wrap_port_command(Command),
     io:format("PORTO Leo Bridge: spawning: ~s~n", [Command]),
-    erlang:open_port({spawn, Command},
-                     [{cd, CircuitPath}, stream, exit_status, binary]).
+    erlang:open_port({spawn, PortCommand},
+                     [{cd, ResolvedDir}, {env, [{"NO_COLOR", "1"}]},
+                      stream, exit_status, binary]).
+
+%% On Windows, Leo 4.0.1 requires a redirected stderr handle to avoid
+%% Error [ECLI0377004] (failed to enable ansi_support) when spawned by Erlang.
+wrap_port_command(Command) ->
+    case os:type() of
+        {win32, _} ->
+            case string:prefix(Command, "cmd /c ") of
+                nomatch -> "cmd /c " ++ Command ++ " 2>&1";
+                _       -> Command
+            end;
+        _ ->
+            Command
+    end.

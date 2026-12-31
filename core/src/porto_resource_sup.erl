@@ -14,12 +14,12 @@ start_resource(ResourceId) ->
 
 init([]) ->
     SupFlags = #{strategy => simple_one_for_one,
-                 intensity => 10,
+                 intensity => 100,
                  period => 5},
     ChildSpecs = [
         #{id => porto_resource_actor,
           start => {porto_resource_actor, start_link, []},
-          restart => temporary,
+          restart => transient,
           shutdown => 2000,
           type => worker,
           modules => [porto_resource_actor]}

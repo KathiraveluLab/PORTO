@@ -15,12 +15,12 @@ start_allocation(ParticipantId, Allocation, TotalPool, MinShare) ->
 
 init([]) ->
     SupFlags = #{strategy  => simple_one_for_one,
-                 intensity => 10,
+                 intensity => 50,
                  period    => 5},
     ChildSpecs = [
         #{id       => porto_allocation_actor,
           start    => {porto_allocation_actor, start_link, []},
-          restart  => temporary,   %% hard-error philosophy: crash and restart on bad proof
+          restart  => transient,   %% hard-error philosophy: crash and restart on bad proof
           shutdown => 2000,
           type     => worker,
           modules  => [porto_allocation_actor]}

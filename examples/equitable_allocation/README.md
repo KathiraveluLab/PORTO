@@ -19,8 +19,9 @@ share guarantee" - without revealing their identity or exact allocation on-chain
 3. Start the PORTO cluster and the allocation actor.
 
 ```erlang
-% Spawns a supervised equitable allocation actor
-porto_allocation_actor:start_link(ParticipantID, Allocation, TotalPool, MinShare).
+% Spawns a supervised equitable allocation actor and verifies constraints
+{ok, Pid} = porto_allocation_sup:start_allocation("inst-42", 50, 100, 10),
+porto_allocation_actor:verify(Pid).
 ```
 
 If the Zero-Knowledge verification fails, the Erlang process will terminate
@@ -30,13 +31,14 @@ with a non-zero exit - consistent with PORTO's hard-error, let-it-crash policy.
 
 ```
 equitable_allocation/
-├── circuits/              # Leo/Aleo ZK circuit
-│   ├── program.json
-│   └── src/main.leo       # verify_allocation transition
-└── core/                  # Erlang orchestration layer (extends PORTO)
-    └── src/
-        ├── porto_allocation_actor.erl   # gen_server actor per participant
-        └── porto_allocation_sup.erl     # simple_one_for_one supervisor
+|-- circuits/              # Leo/Aleo ZK circuit
+|   |-- program.json
+|   `-- src/main.leo       # verify_allocation entry fn
+`-- core/                  # Erlang orchestration layer (extends PORTO)
+    `-- src/
+        |-- porto_allocation_actor.erl        # gen_server actor per participant
+        |-- porto_allocation_http_handler.erl # POST /allocate Cowboy handler
+        `-- porto_allocation_sup.erl          # simple_one_for_one supervisor
 ```
 
 ## How it extends PORTO

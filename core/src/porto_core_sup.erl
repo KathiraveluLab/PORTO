@@ -10,9 +10,9 @@ start_link() ->
     supervisor:start_link({local, ?SERVER}, ?MODULE, []).
 
 init([]) ->
-    SupFlags = #{strategy => one_for_all,
-                 intensity => 0,
-                 period => 1},
+    SupFlags = #{strategy => one_for_one,
+                 intensity => 10,
+                 period => 5},
     ChildSpecs = [
         #{id => porto_pg_cluster,
           start => {pg, start_link, [porto_cluster]},
@@ -31,6 +31,24 @@ init([]) ->
           restart => permanent,
           shutdown => infinity,
           type => supervisor,
-          modules => [porto_resource_sup]}
+          modules => [porto_resource_sup]},
+        #{id => porto_allocation_sup,
+          start => {porto_allocation_sup, start_link, []},
+          restart => permanent,
+          shutdown => infinity,
+          type => supervisor,
+          modules => [porto_allocation_sup]},
+        #{id => porto_quota_sup,
+          start => {porto_quota_sup, start_link, []},
+          restart => permanent,
+          shutdown => infinity,
+          type => supervisor,
+          modules => [porto_quota_sup]},
+        #{id => porto_eligibility_sup,
+          start => {porto_eligibility_sup, start_link, []},
+          restart => permanent,
+          shutdown => infinity,
+          type => supervisor,
+          modules => [porto_eligibility_sup]}
     ],
     {ok, {SupFlags, ChildSpecs}}.

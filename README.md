@@ -89,8 +89,18 @@ porto_benchmark:run_porto_async(10).
 % Synchronous baseline running live Leo compiler, N=10 tasks
 porto_benchmark:run_leo_sync(10).
 
-% PORTO parallel actor dispatch running live Leo compiler, N=10 tasks
+% PORTO parallel supervised actor dispatch running live Leo compiler, N=10 tasks
 porto_benchmark:run_leo_porto_async(10).
+
+% --- 3. Fault Recovery & Batch Sweep ---
+% Measure OTP supervisor-tree actor recovery latency (10 trials by default)
+porto_benchmark:run_fault_recovery(10).
+
+% Run batch sweep across N in {1, 2, 5, 10, 20, 50}
+porto_benchmark:run_sweep().
+
+% Aggregate committed Mnesia micro-states into a verifiable allocation certificate
+porto_certificate:aggregate_from_mnesia().
 ```
 
 #### Option B: Running directly from the Command Line
@@ -117,7 +127,11 @@ Once started, the node accepts tracking requests over HTTP:
 ```bash
 curl -X POST http://localhost:8080/track \
   -H "Content-Type: application/json" \
-  -d '{"resource_id": "node-42"}'
+  -d '{"resource_id": "node-42", "data": {"id": 42}}'
+
+curl -X POST http://localhost:8080/allocate \
+  -H "Content-Type: application/json" \
+  -d '{"participant_id": "inst-42", "allocation": 50, "total_pool": 100, "min_share": 10}'
 ```
 
 The port defaults to `8080` and can be overridden via the `$PORT` environment variable.
@@ -142,7 +156,7 @@ cleanup.bat
 If you prefer to perform individual steps manually:
 *   **Reset Mnesia State**: `rm -rf core/data/`
 *   **Clear Build Cache**: `rm -rf core/_build/`
-*   **ASCII Check**: Ensure no non-ASCII characters (like em-dashes `—`) exist in `core/` or `circuits/`.
+*   **ASCII Check**: Ensure no non-ASCII characters (such as em-dash U+2014) exist in `core/` or `circuits/`.
 
 ## Citation
 

@@ -82,9 +82,10 @@ cd "$SCRIPT_DIR/core"
 rebar3 compile
 
 # 6. Benchmark Kernel Compilation
-echo "[6/6] Compiling the benchmark kernel..."
+echo "[6/6] Compiling the benchmark kernels..."
 cd "$SCRIPT_DIR/circuits"
 rustc heavy_workload.rs -O -o heavy_workload
+rustc concurrent_baseline.rs -O -o concurrent_baseline
 
 echo "------------------------------------------------"
 echo "Setup Complete!"
