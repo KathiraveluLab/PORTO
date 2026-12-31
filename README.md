@@ -136,6 +136,18 @@ curl -X POST http://localhost:8080/allocate \
 
 The port defaults to `8080` and can be overridden via the `$PORT` environment variable.
 
+### 6. Multi-Node Cluster Verification
+
+Verify distributed Erlang `pg` discovery (`porto_cluster`), cross-node telemetry verification, and crash-recovery propagation across two local peer nodes:
+
+```bash
+# With live Leo CLI
+escript test_multinode_cluster.escript
+
+# With mock Leo command (no Leo CLI required)
+escript test_multinode_cluster.escript --mock
+```
+
 ## Troubleshooting & Reset
 
 If you encounter "badfile" errors, BEAM mismatches after an Erlang/OTP upgrade, or wish to reset the local database, use the provided cleanup utility.

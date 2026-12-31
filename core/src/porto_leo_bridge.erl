@@ -1,49 +1,79 @@
 -module(porto_leo_bridge).
 -behaviour(gen_server).
 
--export([start_link/0, verify_proof/1, verify_workload/0,
-         verify_allocation/4, verify_quota/3, verify_eligibility/3]).
+-export([start_link/0, start_link_isolated/0, stop/1,
+         verify_proof/1, verify_proof/2,
+         verify_workload/0, verify_workload/1,
+         verify_allocation/4, verify_allocation/5,
+         verify_quota/3, verify_quota/4,
+         verify_eligibility/3, verify_eligibility/4]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
+%% Starts the shared named bridge used by the root supervision tree and examples.
 start_link() ->
-    gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
+    gen_server:start_link({local, ?MODULE}, ?MODULE, [undefined], []).
+
+%% Starts an unregistered, dedicated bridge linked to the calling actor (1:1 topology).
+start_link_isolated() ->
+    Owner = self(),
+    gen_server:start_link(?MODULE, [Owner], []).
+
+stop(BridgePid) ->
+    gen_server:stop(BridgePid).
 
 verify_proof(StateData) ->
-    gen_server:call(?MODULE, {verify_proof, StateData}, infinity).
+    verify_proof(?MODULE, StateData).
+
+verify_proof(Server, StateData) ->
+    gen_server:call(Server, {verify_proof, StateData}, infinity).
 
 %% Executes the isolated Rust CPU-bound workload proxy through an OS Port.
 %% Used by porto_benchmark to measure full actor-to-bridge-to-port overhead.
 verify_workload() ->
-    gen_server:call(?MODULE, verify_workload, infinity).
+    verify_workload(?MODULE).
+
+verify_workload(Server) ->
+    gen_server:call(Server, verify_workload, infinity).
 
 %% Hashes the ParticipantId using SHA-256, truncates to 128 bits,
 %% and submits an allocation fairness proof to the Leo circuit.
 verify_allocation(ParticipantId, Allocation, TotalPool, MinShare) ->
+    verify_allocation(?MODULE, ParticipantId, Allocation, TotalPool, MinShare).
+
+verify_allocation(Server, ParticipantId, Allocation, TotalPool, MinShare) ->
     <<Hash:128, _/binary>> = crypto:hash(sha256, term_to_binary(ParticipantId)),
-    gen_server:call(?MODULE,
+    gen_server:call(Server,
         {verify_allocation, Allocation, Hash, TotalPool, MinShare},
         infinity).
 
 %% Proves that an organisation's resource usage did not exceed its quota.
 %% Usage is kept private; only the quota ceiling is public.
 verify_quota(ParticipantId, Usage, Quota) ->
+    verify_quota(?MODULE, ParticipantId, Usage, Quota).
+
+verify_quota(Server, ParticipantId, Usage, Quota) ->
     <<Hash:128, _/binary>> = crypto:hash(sha256, term_to_binary(ParticipantId)),
-    gen_server:call(?MODULE,
+    gen_server:call(Server,
         {verify_quota, Usage, Hash, Quota},
         infinity).
 
 %% Proves an applicant's eligibility score meets a public threshold
 %% for access to a public digital service. Score stays private.
 verify_eligibility(ApplicantId, Score, Threshold) ->
+    verify_eligibility(?MODULE, ApplicantId, Score, Threshold).
+
+verify_eligibility(Server, ApplicantId, Score, Threshold) ->
     <<Hash:128, _/binary>> = crypto:hash(sha256, term_to_binary(ApplicantId)),
-    gen_server:call(?MODULE,
+    gen_server:call(Server,
         {verify_eligibility, Score, Hash, Threshold},
         infinity).
 
 init([]) ->
+    init([undefined]);
+init([Owner]) ->
     process_flag(trap_exit, true),
     io:format("Initializing PORTO Leo Bridge...~n"),
-    {ok, #{pending_verifications => #{}, port_outputs => #{}}}.
+    {ok, #{owner => Owner, pending_verifications => #{}, port_outputs => #{}}}.
 
 handle_call({verify_proof, StateData}, From, State = #{pending_verifications := Pending}) ->
     io:format("Delegating zero-knowledge proof generation to Leo for state: ~p~n", [StateData]),
@@ -120,6 +150,10 @@ handle_info({Port, {exit_status, Status}}, State = #{pending_verifications := Pe
         error ->
             {noreply, update_state(State, Pending, RemainingOutputs)}
     end;
+
+%% Shut down dedicated bridge when its owning actor exits to prevent leaks
+handle_info({'EXIT', Owner, _Reason}, State = #{owner := Owner}) when is_pid(Owner) ->
+    {stop, normal, State};
 
 %% Trap abnormal OS Port EXIT signals so Rust panics never crash the bridge
 handle_info({'EXIT', Port, _Reason}, State = #{pending_verifications := Pending}) ->
